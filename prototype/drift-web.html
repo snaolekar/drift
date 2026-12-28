@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Drift — dodge the drifting balls</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --sky: #F1ECFA;
+    --sky-2: #E2D8F4;
+    --ink: #2B2340;
+    --muted: #6B5F86;
+    --player: #4338A8;
+    --on-player: #FFFFFF;
+    --player-glow: rgba(67, 56, 168, .45);
+    --star: #E39B00;
+    --ball-1: #E0637A;
+    --ball-2: #E8933C;
+    --ball-3: #2E9E84;
+    --edge: rgba(67, 56, 168, .12);
+    --edge-strong: rgba(67, 56, 168, .35);
+    --panel: rgba(255, 255, 255, .9);
+    --shadow: rgba(43, 35, 64, .16);
+    color-scheme: light;
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --sky: #1C1830;
+      --sky-2: #2B2448;
+      --ink: #F1ECFA;
+      --muted: #A99CC9;
+      --player: #E9E4FF;
+      --on-player: #2A2142;
+      --player-glow: rgba(233, 228, 255, .6);
+      --star: #FFD25E;
+      --ball-1: #F28C8C;
+      --ball-2: #F6B26B;
+      --ball-3: #7FD6BD;
+      --edge: rgba(233, 228, 255, .1);
+      --edge-strong: rgba(233, 228, 255, .3);
+      --panel: rgba(42, 36, 70, .92);
+      --shadow: rgba(0, 0, 0, .45);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --sky: #1C1830;
+    --sky-2: #2B2448;
+    --ink: #F1ECFA;
+    --muted: #A99CC9;
+    --player: #E9E4FF;
+    --on-player: #2A2142;
+    --player-glow: rgba(233, 228, 255, .6);
+    --star: #FFD25E;
+    --ball-1: #F28C8C;
+    --ball-2: #F6B26B;
+    --ball-3: #7FD6BD;
+    --edge: rgba(233, 228, 255, .1);
+    --edge-strong: rgba(233, 228, 255, .3);
+    --panel: rgba(42, 36, 70, .92);
+    --shadow: rgba(0, 0, 0, .45);
+    color-scheme: dark;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { height: 100%; scroll-padding-top: env(safe-area-inset-top, 0px); }
+  body {
+    margin: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--sky);
+    color: var(--ink);
+    font-family: "Baloo 2", "Trebuchet MS", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+    padding: 10px 20px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 2rem;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  h1 .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--player);
+    box-shadow: 0 0 10px var(--player-glow);
+    transform: translateY(-2px);
+  }
+  .stats { display: flex; align-items: center; gap: 22px; }
+  .stat { display: flex; flex-direction: column; line-height: 1.1; }
+  .k { font-size: .8rem; color: var(--muted); font-weight: 500; }
+  .v { font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; min-height: 1.55rem; }
+  .lives { display: flex; align-items: center; gap: 6px; }
+  .life {
+    width: 11px; height: 11px; border-radius: 50%;
+    background: var(--player);
+    box-shadow: 0 0 8px var(--player-glow);
+    transition: opacity .3s, transform .3s;
+  }
+  .life.lost { background: transparent; box-shadow: inset 0 0 0 1.5px var(--edge-strong); transform: scale(.8); }
+
+  .ghost {
+    font: inherit; font-weight: 600; font-size: .95rem;
+    padding: 5px 16px;
+    border-radius: 999px;
+    border: 1.5px solid var(--edge-strong);
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .ghost:disabled { opacity: .4; cursor: default; }
+
+  .stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    margin: 0 14px 14px;
+    border-radius: 24px;
+    overflow: hidden;
+    background: radial-gradient(120% 90% at 30% 20%, var(--sky-2), var(--sky) 72%);
+    box-shadow: inset 0 0 0 1px var(--edge);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .stage.playing { cursor: none; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .overlay {
+    position: absolute; inset: 0;
+    display: grid; place-items: center;
+    padding: 20px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s ease;
+  }
+  .overlay.show { opacity: 1; pointer-events: auto; }
+  .card {
+    background: var(--panel);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    border-radius: 22px;
+    padding: 26px 28px 24px;
+    max-width: 360px;
+    width: 100%;
+    text-align: center;
+    box-shadow: 0 12px 44px var(--shadow);
+  }
+  .card h2 { margin: 0 0 6px; font-size: 2.1rem; font-weight: 800; line-height: 1.1; }
+  .card p { margin: 0 0 18px; color: var(--muted); font-size: 1.05rem; line-height: 1.45; }
+  .card .hint { margin: 16px 0 0; font-size: .88rem; }
+
+  .pace { border: 0; margin: 0 0 18px; padding: 0; display: flex; justify-content: center; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .pace label { position: relative; }
+  .pace input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .pace span {
+    display: block;
+    padding: 6px 18px;
+    border: 1.5px solid var(--edge-strong);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pace label:first-of-type span { border-radius: 999px 0 0 999px; }
+  .pace label:last-of-type span { border-radius: 0 999px 999px 0; border-left: 0; }
+  .pace input:checked + span { background: var(--player); color: var(--on-player); border-color: var(--player); }
+  .pace input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  .main {
+    font: inherit; font-weight: 700; font-size: 1.15rem;
+    padding: 9px 34px;
+    border-radius: 999px;
+    border: 0;
+    background: var(--player);
+    color: var(--on-player);
+    box-shadow: 0 4px 18px var(--player-glow);
+    cursor: pointer;
+  }
+  .main:active { transform: translateY(1px); }
+  button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  [hidden] { display: none !important; }
+
+  @media (max-width: 520px) {
+    .bar { padding: 8px 14px; }
+    h1 { font-size: 1.6rem; }
+    .stats { gap: 16px; }
+    .stage { margin: 0 8px 8px; border-radius: 18px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .overlay, .life { transition: none; }
+  }
+</style>
+</head>
+<body>
+  <header class="bar">
+    <h1>Drift<span class="dot" aria-hidden="true"></span></h1>
+    <div class="stats">
+      <div class="stat"><span class="k">Stars</span><span class="v" id="score">0</span></div>
+      <div class="stat"><span class="k">Speed</span><span class="v" id="speed">1.0×</span></div>
+      <div class="stat"><span class="k">Lives</span><span class="v lives" id="lives" role="img"></span></div>
+      <div class="stat"><span class="k">Best</span><span class="v" id="best">0</span></div>
+      <button class="ghost" id="pauseBtn" disabled>Pause</button>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <canvas id="game" aria-label="Game field"></canvas>
+    <div class="overlay show" id="overlay">
+      <div class="card" role="dialog" aria-labelledby="ovTitle">
+        <h2 id="ovTitle">Drift</h2>
+        <p id="ovText"></p>
+        <fieldset class="pace" id="pace">
+          <legend class="sr">Pace</legend>
+          <label><input type="radio" name="pace" value="gentle" checked><span>Gentle</span></label>
+          <label><input type="radio" name="pace" value="brisk"><span>Brisk</span></label>
+        </fieldset>
+        <button class="main" id="ovBtn" data-action="start">Start</button>
+        <p class="hint" id="hint"></p>
+      </div>
+    </div>
+  </main>
+
+<script>
+(() => {
+  const stage = document.getElementById('stage');
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const ovTitle = document.getElementById('ovTitle');
+  const ovText = document.getElementById('ovText');
+  const ovBtn = document.getElementById('ovBtn');
+  const hint = document.getElementById('hint');
+  const pace = document.getElementById('pace');
+  const scoreEl = document.getElementById('score');
+  const speedEl = document.getElementById('speed');
+  const bestEl = document.getElementById('best');
+  const livesEl = document.getElementById('lives');
+  const pauseBtn = document.getElementById('pauseBtn');
+
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // growth = extra ball speed added per star collected (0.08 = +8% each star).
+  const LEVELS = {
+    gentle: { start: 5, max: 12, speed: [26, 50], every: 3, growth: 0.08, lives: 3 },
+    brisk:  { start: 7, max: 16, speed: [40, 72], every: 2, growth: 0.1, lives: 3 }
+  };
+  const MAX_MULT = 2.5;         // speed cap
+  const MAX_SPEED = 1100;       // how fast the light can follow the pointer (px/s)
+  const TOUCH_OFFSET = 42;      // keep the light visible above a finger
+
+  let W = 1, H = 1, dpr = 1;
+  let state = 'menu';           // menu | playing | paused | over
+  let levelKey = 'gentle', level = LEVELS.gentle;
+  let balls = [], particles = [], star = null;
+  let score = 0, lives = 3, invuln = 0, flash = 0, starPulse = 0, startBest = 0;
+  let lastPointer = coarse ? 'touch' : 'mouse';
+  const player = { x: 0, y: 0, r: 9, hit: 7 };
+  const target = { x: 0, y: 0, has: false };
+  const best = { gentle: 0, brisk: 0 };
+  let C = { balls: [], player: '', star: '' };
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+  const unit = () => clamp(Math.min(W, H) / 650, 0.6, 1.25);
+  const areaF = () => clamp((W * H) / (1000 * 620), 0.45, 1.3);
+  const speedMult = () => Math.min(1 + score * level.growth, MAX_MULT);
+
+  try {
+    const s = JSON.parse(localStorage.getItem('drift-best') || '{}');
+    best.gentle = s.gentle | 0;
+    best.brisk = s.brisk | 0;
+  } catch (e) {}
+  function saveBest() {
+    try { localStorage.setItem('drift-best', JSON.stringify(best)); } catch (e) {}
+  }
+
+  function readColors() {
+    const s = getComputedStyle(document.documentElement);
+    const g = k => s.getPropertyValue(k).trim();
+    C = { balls: [g('--ball-1'), g('--ball-2'), g('--ball-3')], player: g('--player'), star: g('--star') };
+  }
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readColors);
+  new MutationObserver(readColors).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  function resize() {
+    const r = stage.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.max(1, r.width);
+    H = Math.max(1, r.height);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (const b of balls) { b.x = clamp(b.x, b.r, W - b.r); b.y = clamp(b.y, b.r, H - b.r); }
+    player.x = clamp(player.x, 0, W);
+    player.y = clamp(player.y, 0, H);
+    if (star) { star.x = clamp(star.x, 30, W - 30); star.y = clamp(star.y, 30, H - 30); }
+  }
+
+  function makeBall() {
+    const u = unit();
+    const r = rand(15, 30) * u;
+    let x, y, tries = 0;
+    do {
+      x = rand(r, W - r);
+      y = rand(r, H - r);
+      tries++;
+    } while (tries < 80 && dist(x, y, player.x, player.y) < r + 180 * u);
+    return {
+      x, y, r,
+      a: rand(0, Math.PI * 2),
+      s: rand(level.speed[0], level.speed[1]) * (0.8 + 0.2 * u),
+      turn: rand(-0.4, 0.4),
+      ci: Math.floor(Math.random() * 3)
+    };
+  }
+
+  function placeStar() {
+    const u = unit();
+    const r = 13 * u + 2, m = 36;
+    const minD = Math.min(W, H) * 0.3;
+    let x, y, ok, tries = 0;
+    do {
+      x = rand(m, W - m);
+      y = rand(m, H - m);
+      tries++;
+      ok = dist(x, y, player.x, player.y) > minD &&
+           balls.every(b => dist(x, y, b.x, b.y) > b.r + r + 26);
+    } while (!ok && tries < 150);
+    star = { x, y, r };
+    starPulse = 0;
+  }
+
+  function burst(x, y, color, n) {
+    const k = reduceMotion ? Math.ceil(n / 3) : n;
+    for (let i = 0; i < k; i++) {
+      const a = rand(0, Math.PI * 2), s = rand(60, 220);
+      particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: rand(0.4, 0.8), max: 0.8, r: rand(1.5, 3.5), color });
+    }
+  }
+
+  // Distance from point P to segment AB, so a fast move can't skip through a ball.
+  function segDist(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    let t = l2 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
+    t = clamp(t, 0, 1);
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  }
+
+  function moveBalls(dt, mult) {
+    for (const b of balls) {
+      b.turn = clamp(b.turn + (Math.random() - 0.5) * 1.5 * dt, -0.6, 0.6);
+      b.a += b.turn * dt;
+      const sp = b.s * mult;
+      b.x += Math.cos(b.a) * sp * dt;
+      b.y += Math.sin(b.a) * sp * dt;
+      if (b.x < b.r) { b.x = b.r; b.a = Math.PI - b.a; }
+      else if (b.x > W - b.r) { b.x = W - b.r; b.a = Math.PI - b.a; }
+      if (b.y < b.r) { b.y = b.r; b.a = -b.a; }
+      else if (b.y > H - b.r) { b.y = H - b.r; b.a = -b.a; }
+    }
+  }
+
+  function moveParticles(dt) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.96;
+      p.vy *= 0.96;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+  }
+
+  function update(dt) {
+    moveBalls(dt, speedMult());
+
+    const ox = player.x, oy = player.y;
+    if (target.has) {
+      const dx = target.x - player.x, dy = target.y - player.y;
+      const d = Math.hypot(dx, dy), step = MAX_SPEED * dt;
+      if (d <= step) { player.x = target.x; player.y = target.y; }
+      else { player.x += dx / d * step; player.y += dy / d * step; }
+    }
+
+    if (invuln > 0) invuln -= dt;
+    if (flash > 0) flash -= dt;
+    starPulse += dt;
+
+    if (invuln <= 0) {
+      for (const b of balls) {
+        if (segDist(b.x, b.y, ox, oy, player.x, player.y) < b.r * 0.9 + player.hit) { onHit(b); break; }
+      }
+    }
+    if (state === 'playing' && star &&
+        segDist(star.x, star.y, ox, oy, player.x, player.y) < star.r + player.r) {
+      collect();
+    }
+    moveParticles(dt);
+  }
+
+  function onHit(b) {
+    lives--;
+    invuln = 1.8;
+    flash = 0.35;
+    burst(player.x, player.y, C.balls[b.ci], 18);
+    try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) {}
+    updateHud();
+    if (lives <= 0) gameOver();
+  }
+
+  function collect() {
+    score++;
+    burst(star.x, star.y, C.star, 22);
+    if (score % level.every === 0 && balls.length < Math.round(level.max * areaF())) balls.push(makeBall());
+    if (score > best[levelKey]) { best[levelKey] = score; saveBest(); }
+    placeStar();
+    updateHud();
+  }
+
+  function starPath(R, r, n) {
+    ctx.beginPath();
+    for (let i = 0; i < n * 2; i++) {
+      const rad = i % 2 ? r : R;
+      const a = -Math.PI / 2 + i * Math.PI / n;
+      ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    }
+    ctx.closePath();
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    const live = state === 'playing' || state === 'paused';
+
+    if (star && live) {
+      const pulse = 1 + Math.sin(starPulse * 4) * 0.08;
+      ctx.save();
+      ctx.translate(star.x, star.y);
+      ctx.scale(pulse, pulse);
+      ctx.rotate(starPulse * 0.6);
+      ctx.shadowColor = C.star;
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = C.star;
+      starPath(star.r, star.r * 0.5, 5);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    for (const b of balls) {
+      const col = C.balls[b.ci];
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.3;
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      if (live) {
+        // A soft ring appears when a ball gets close, as an early warning.
+        const gap = dist(b.x, b.y, player.x, player.y) - b.r - player.r;
+        if (gap < 55) {
+          ctx.globalAlpha = (1 - Math.max(gap, 0) / 55) * 0.6;
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.r + 6, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.max);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    if (live) {
+      const blink = invuln > 0 && Math.floor(invuln * 10) % 2 === 0;
+      ctx.save();
+      ctx.globalAlpha = blink ? 0.35 : 1;
+      ctx.shadowColor = C.player;
+      ctx.shadowBlur = 16;
+      ctx.fillStyle = C.player;
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, player.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      if (invuln > 0) {
+        ctx.globalAlpha = 0.5;
+        ctx.strokeStyle = C.player;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, player.r + 7, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    if (flash > 0 && !reduceMotion) {
+      ctx.globalAlpha = flash * 0.45;
+      ctx.fillStyle = C.balls[0];
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+    if (state === 'playing') update(dt);
+    else if (state === 'menu' || state === 'over') { moveBalls(dt, 1); moveParticles(dt); }
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  function updateHud() {
+    scoreEl.textContent = score;
+    speedEl.textContent = speedMult().toFixed(1) + '×';
+    bestEl.textContent = best[levelKey];
+    livesEl.innerHTML = '';
+    for (let i = 0; i < level.lives; i++) {
+      const s = document.createElement('span');
+      s.className = 'life' + (i < lives ? '' : ' lost');
+      livesEl.appendChild(s);
+    }
+    livesEl.setAttribute('aria-label', `${lives} of ${level.lives} lives left`);
+  }
+
+  function showOverlay(title, text, btn, action, showPace, hintText) {
+    ovTitle.textContent = title;
+    ovText.textContent = text;
+    ovBtn.hidden = !btn;
+    if (btn) { ovBtn.textContent = btn; ovBtn.dataset.action = action; }
+    pace.hidden = !showPace;
+    hint.hidden = !hintText;
+    hint.textContent = hintText || '';
+    overlay.classList.add('show');
+    stage.classList.remove('playing');
+    if (btn && !coarse) ovBtn.focus({ preventScroll: true });
+  }
+  function hideOverlay() {
+    overlay.classList.remove('show');
+    stage.classList.add('playing');
+    if (overlay.contains(document.activeElement)) document.activeElement.blur();
+  }
+
+  function startGame() {
+    levelKey = document.querySelector('input[name="pace"]:checked').value;
+    level = LEVELS[levelKey];
+    score = 0;
+    lives = level.lives;
+    particles = [];
+    invuln = 1.5;
+    flash = 0;
+    const u = unit();
+    player.r = 9 * u + 1;
+    player.hit = player.r * 0.75;
+    player.x = target.has ? target.x : W / 2;
+    player.y = target.has ? target.y : H / 2;
+    balls = [];
+    const n = Math.max(3, Math.round(level.start * areaF()));
+    for (let i = 0; i < n; i++) balls.push(makeBall());
+    placeStar();
+    startBest = best[levelKey];
+    state = 'playing';
+    pauseBtn.disabled = false;
+    pauseBtn.textContent = 'Pause';
+    updateHud();
+    hideOverlay();
+    last = performance.now();
+    // On touch, the game runs only while a finger is on the field.
+    if (lastPointer === 'touch' || lastPointer === 'pen') pause('touch', true);
+  }
+
+  function pause(type, firstTouch) {
+    if (state !== 'playing') return;
+    state = 'paused';
+    pauseBtn.textContent = 'Resume';
+    if (type === 'touch' || type === 'pen') {
+      showOverlay(firstTouch ? 'Ready' : 'Paused',
+        firstTouch ? 'Touch the field and drag to steer. Lifting your finger pauses the game.'
+                   : 'Touch the field to keep going.',
+        null, null, false, null);
+    } else {
+      showOverlay('Paused', 'Move back into the field and press Resume.', 'Resume', 'resume', false, null);
+    }
+  }
+
+  function resume() {
+    if (state !== 'paused') return;
+    state = 'playing';
+    invuln = Math.max(invuln, 1);
+    pauseBtn.textContent = 'Pause';
+    hideOverlay();
+    last = performance.now();
+  }
+
+  function gameOver() {
+    state = 'over';
+    pauseBtn.disabled = true;
+    pauseBtn.textContent = 'Pause';
+    const newBest = score > startBest && score > 0;
+    const paceName = levelKey === 'gentle' ? 'Gentle' : 'Brisk';
+    showOverlay(newBest ? 'New best!' : 'Game over',
+      `You collected ${score} ${score === 1 ? 'star' : 'stars'}. Best on ${paceName}: ${best[levelKey]}.`,
+      'Play again', 'start', true, null);
+  }
+
+  function showMenu() {
+    showOverlay('Drift',
+      coarse ? 'Drag your finger to steer the light. Collect the gold stars and keep clear of the drifting balls. You have three lives.'
+             : 'Steer the light with your mouse. Collect the gold stars and keep clear of the drifting balls. You have three lives.',
+      'Start', 'start', true,
+      coarse ? 'A ring appears around a ball when it gets close.'
+             : 'Space pauses. Moving off the field pauses too.');
+    stage.classList.remove('playing');
+  }
+
+  // Input
+  function local(e) {
+    const r = stage.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+  function aim(e) {
+    const p = local(e);
+    const off = e.pointerType === 'mouse' ? 0 : TOUCH_OFFSET;
+    target.x = clamp(p.x, 0, W);
+    target.y = clamp(p.y - off, 0, H);
+    target.has = true;
+  }
+  stage.addEventListener('pointermove', e => {
+    lastPointer = e.pointerType;
+    if (e.pointerType === 'mouse' || e.buttons || e.pressure > 0) aim(e);
+  });
+  stage.addEventListener('pointerdown', e => {
+    lastPointer = e.pointerType;
+    if (e.pointerType === 'mouse') return;
+    if (state === 'paused' && !e.target.closest('button, label, input')) {
+      aim(e);
+      resume();
+    } else if (state === 'playing') {
+      aim(e);
+    }
+  });
+  stage.addEventListener('pointerleave', e => { if (state === 'playing') pause(e.pointerType); });
+  stage.addEventListener('pointercancel', e => { if (state === 'playing') pause(e.pointerType); });
+  stage.addEventListener('pointerup', e => { if (state === 'playing' && e.pointerType !== 'mouse') pause(e.pointerType); });
+
+  ovBtn.addEventListener('click', () => {
+    if (ovBtn.dataset.action === 'resume') resume();
+    else if (state === 'menu' || state === 'over') startGame();
+  });
+  pauseBtn.addEventListener('click', () => {
+    if (state === 'playing') pause(lastPointer === 'mouse' ? 'key' : lastPointer);
+    else if (state === 'paused') resume();
+  });
+  pace.addEventListener('change', () => {
+    if (state === 'playing' || state === 'paused') return;
+    levelKey = document.querySelector('input[name="pace"]:checked').value;
+    level = LEVELS[levelKey];
+    lives = level.lives;
+    updateHud();
+  });
+  addEventListener('keydown', e => {
+    const isPauseKey = e.code === 'Space' || e.key === 'p' || e.key === 'P' || e.key === 'Escape';
+    if (!isPauseKey) return;
+    if (state === 'playing') { e.preventDefault(); pause('key'); }
+    else if (state === 'paused' && e.key !== 'Escape') { e.preventDefault(); resume(); }
+  });
+  addEventListener('blur', () => pause(lastPointer));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(lastPointer); });
+
+  // Boot
+  readColors();
+  resize();
+  new ResizeObserver(resize).observe(stage);
+  player.x = W / 2;
+  player.y = H / 2;
+  for (let i = 0; i < Math.max(3, Math.round(LEVELS.gentle.start * areaF())); i++) balls.push(makeBall());
+  updateHud();
+  showMenu();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
