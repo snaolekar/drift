@@ -10,28 +10,66 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.ValueCallback;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
 /**
  * Hosts the game (assets/index.html) in a full-screen, offline-only WebView.
  */
 public class MainActivity extends Activity {
+    private FrameLayout root;
     private WebView web;
     private ScoreStore scores;
+    private Object backCallback;
+
+    private static final class BackCompat {
+        static Object register(Activity activity, final Runnable onBack) {
+            if (Build.VERSION.SDK_INT < 33) return null;
+            OnBackInvokedCallback cb = new OnBackInvokedCallback() {
+                @Override public void onBackInvoked() { onBack.run(); }
+            };
+            activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+            return cb;
+        }
+
+        static void unregister(Activity activity, Object cb) {
+            if (Build.VERSION.SDK_INT < 33 || cb == null) return;
+            activity.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                    (OnBackInvokedCallback) cb);
+        }
+    }
+
+    private int bgColor(Configuration cfg) {
+        boolean night = (cfg.uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        return night ? 0xFF1C1830 : 0xFFF1ECFA;
+    }
+
+    private void handleBack() {
+        if (web == null) { finish(); return; }
+        web.evaluateJavascript(
+                "(function(){ return window.DriftBack ? window.DriftBack() : false; })()",
+                new ValueCallback<String>() {
+                    @Override public void onReceiveValue(String value) {
+                        if (!"true".equals(value)) finish();
+                    }
+                });
+    }
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        boolean night = (getResources().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        int bg = night ? 0xFF1C1830 : 0xFFF1ECFA;
+        int bg = bgColor(getResources().getConfiguration());
 
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(bg);
 
         web = new WebView(this);
@@ -87,7 +125,27 @@ public class MainActivity extends Activity {
         }
 
         web.loadUrl("file:///android_asset/index.html");
+        if (Build.VERSION.SDK_INT >= 33) {
+            backCallback = BackCompat.register(this, new Runnable() {
+                @Override public void run() { handleBack(); }
+            });
+        }
         hideSystemBars();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        int bg = bgColor(newConfig);
+        if (root != null) root.setBackgroundColor(bg);
+        if (web != null) web.setBackgroundColor(bg);
+        hideSystemBars();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        handleBack();
     }
 
     @SuppressWarnings("deprecation")
@@ -132,6 +190,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33) BackCompat.unregister(this, backCallback);
         if (web != null) web.destroy();
         if (scores != null) scores.close();
         super.onDestroy();

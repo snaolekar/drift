@@ -207,7 +207,7 @@
     background: none; border: 0; padding: 4px 6px; cursor: pointer;
     text-decoration: underline; text-underline-offset: 3px;
   }
-  .alt { display: block; margin: 12px auto 0; }
+  .altrow { display: flex; justify-content: center; gap: 18px; margin-top: 12px; }
   #nameInput {
     font: inherit; font-size: 1.05rem; font-weight: 600; text-align: center;
     flex: 1; min-width: 0; width: 100%; padding: 7px 14px;
@@ -294,7 +294,10 @@
           <label><input type="radio" name="pace" value="brisk"><span>Brisk</span></label>
         </fieldset>
         <button class="main" id="ovBtn" data-action="start">Start</button>
-        <button class="link alt" id="altBtn" type="button" hidden>Change player</button>
+        <div class="altrow" id="altRow" hidden>
+          <button class="link" id="restartBtn" type="button" hidden>Restart</button>
+          <button class="link" id="altBtn" type="button" hidden>Change player</button>
+        </div>
         <p class="hint" id="hint"></p>
       </div>
     </div>
@@ -322,6 +325,8 @@
   const newRow = document.getElementById('newRow');
   const nameInput = document.getElementById('nameInput');
   const addBtn = document.getElementById('addBtn');
+  const altRow = document.getElementById('altRow');
+  const restartBtn = document.getElementById('restartBtn');
   const altBtn = document.getElementById('altBtn');
 
   const coarse = matchMedia('(pointer: coarse)').matches;
@@ -342,6 +347,7 @@
   let balls = [], particles = [], star = null;
   let score = 0, lives = 3, invuln = 0, flash = 0, starPulse = 0, best = 0, startBest = 0;
   let lastPointer = coarse ? 'touch' : 'mouse';
+  let activePointerId = null;
   const player = { x: 0, y: 0, r: 9, hit: 7 };
   const target = { x: 0, y: 0, has: false };
   let C = { balls: [], player: '', star: '' };
@@ -521,7 +527,10 @@
   function collect() {
     score++;
     burst(star.x, star.y, C.star, 22);
-    if (score > best) best = score;
+    if (score > best) {
+      best = score;
+      submit();
+    }
     if (score % level.every === 0 && balls.length < Math.round(level.max * areaF())) balls.push(makeBall());
     placeStar();
     updateHud();
@@ -644,7 +653,7 @@
     livesEl.setAttribute('aria-label', `${lives} of ${level.lives} lives left`);
   }
 
-  // o: { title, text, btn, action, pace, picker, alt, hint }
+  // o: { title, text, btn, action, pace, picker, restart, alt, hint }
   function showOverlay(o) {
     ovTitle.textContent = o.title;
     ovText.textContent = o.text || '';
@@ -653,8 +662,10 @@
     if (o.btn) { ovBtn.textContent = o.btn; ovBtn.dataset.action = o.action; }
     pace.hidden = !o.pace;
     who.hidden = !o.picker;
+    restartBtn.hidden = !o.restart;
     altBtn.hidden = !o.alt;
     if (o.alt) altBtn.textContent = o.alt;
+    altRow.hidden = !o.restart && !o.alt;
     hint.hidden = !o.hint;
     hint.textContent = o.hint || '';
     overlay.classList.toggle('scroll', !!(o.pace || o.picker));
@@ -675,8 +686,8 @@
 
   function loadPlayers() {
     try { players = JSON.parse(store.getPlayers()) || []; } catch (e) { players = []; }
-    if (playerName && !players.some(p => sameName(p.name, playerName))) playerName = '';
-    if (!playerName && players.length) playerName = players[0].name;
+    const match = playerName && players.find(p => sameName(p.name, playerName));
+    playerName = match ? match.name : (players.length ? players[0].name : '');
   }
 
   function renderPlayers() {
@@ -734,6 +745,9 @@
 
   function showPicker() {
     state = 'menu';
+    activePointerId = null;
+    score = 0;
+    lives = level.lives;
     pauseBtn.disabled = true;
     pauseBtn.textContent = 'Pause';
     showOverlay({
@@ -758,11 +772,13 @@
     particles = [];
     invuln = 1.5;
     flash = 0;
+    activePointerId = null;
+    target.has = false;
     const u = unit();
     player.r = 9 * u + 1;
     player.hit = player.r * 0.75;
-    player.x = target.has ? target.x : W / 2;
-    player.y = target.has ? target.y : H / 2;
+    player.x = W / 2;
+    player.y = H / 2;
     balls = [];
     const n = Math.max(3, Math.round(level.start * areaF()));
     for (let i = 0; i < n; i++) balls.push(makeBall());
@@ -781,15 +797,25 @@
     if (state !== 'playing') return;
     submit();
     state = 'paused';
-    pauseBtn.textContent = 'Resume';
+    activePointerId = null;
+    pauseBtn.disabled = true;
+    pauseBtn.textContent = 'Paused';
     if (type === 'touch' || type === 'pen') {
       showOverlay({
         title: firstTouch ? 'Ready' : 'Paused',
         text: firstTouch ? 'Touch the field and drag to steer. Lifting your finger pauses the game.'
-                         : 'Touch the field to keep going.'
+                         : 'Touch the field to keep going.',
+        restart: !firstTouch,
+        alt: 'Menu'
       });
     } else {
-      showOverlay({ title: 'Paused', text: 'Move back into the field and press Resume.', btn: 'Resume', action: 'resume' });
+      showOverlay({
+        title: 'Paused',
+        text: 'Move back into the field and press Resume.',
+        btn: 'Resume', action: 'resume',
+        restart: true,
+        alt: 'Menu'
+      });
     }
   }
 
@@ -797,6 +823,7 @@
     if (state !== 'paused') return;
     state = 'playing';
     invuln = Math.max(invuln, 1);
+    pauseBtn.disabled = false;
     pauseBtn.textContent = 'Pause';
     hideOverlay();
     last = performance.now();
@@ -804,6 +831,7 @@
 
   function gameOver() {
     state = 'over';
+    activePointerId = null;
     pauseBtn.disabled = true;
     pauseBtn.textContent = 'Pause';
     submit();
@@ -831,21 +859,40 @@
   }
   stage.addEventListener('pointermove', e => {
     lastPointer = e.pointerType;
-    if (e.pointerType === 'mouse' || e.buttons || e.pressure > 0) aim(e);
+    if (e.pointerType === 'mouse') {
+      if (state === 'playing') aim(e);
+    } else if (state === 'playing' && (activePointerId === null || e.pointerId === activePointerId) && (e.buttons || e.pressure > 0)) {
+      aim(e);
+    }
   });
   stage.addEventListener('pointerdown', e => {
     lastPointer = e.pointerType;
     if (e.pointerType === 'mouse') return;
     if (state === 'paused' && !e.target.closest('button, label, input')) {
+      activePointerId = e.pointerId;
       aim(e);
       resume();
-    } else if (state === 'playing') {
+    } else if (state === 'playing' && activePointerId === null) {
+      activePointerId = e.pointerId;
       aim(e);
     }
   });
-  stage.addEventListener('pointerleave', e => { if (state === 'playing') pause(e.pointerType); });
-  stage.addEventListener('pointercancel', e => { if (state === 'playing') pause(e.pointerType); });
-  stage.addEventListener('pointerup', e => { if (state === 'playing' && e.pointerType !== 'mouse') pause(e.pointerType); });
+  stage.addEventListener('pointerleave', e => {
+    if (state !== 'playing') return;
+    if (e.pointerType === 'mouse') pause('mouse');
+    else if (e.pointerId === activePointerId) { activePointerId = null; pause(e.pointerType); }
+  });
+  stage.addEventListener('pointercancel', e => {
+    if (e.pointerType !== 'mouse' && e.pointerId !== activePointerId) return;
+    activePointerId = null;
+    if (state === 'playing') pause(e.pointerType);
+  });
+  stage.addEventListener('pointerup', e => {
+    if (e.pointerType === 'mouse') return;
+    if (e.pointerId !== activePointerId) return;
+    activePointerId = null;
+    if (state === 'playing') pause(e.pointerType);
+  });
 
   ovBtn.addEventListener('click', () => {
     if (ovBtn.dataset.action === 'resume') resume();
@@ -853,13 +900,12 @@
   });
   pauseBtn.addEventListener('click', () => {
     if (state === 'playing') pause(lastPointer === 'mouse' ? 'key' : lastPointer);
-    else if (state === 'paused') resume();
   });
   pace.addEventListener('change', () => {
     if (state === 'playing' || state === 'paused') return;
     levelKey = document.querySelector('input[name="pace"]:checked').value;
     level = LEVELS[levelKey];
-    lives = level.lives;
+    if (state === 'menu') lives = level.lives;
     if (!who.hidden) renderPlayers();
     else { best = bestFor(playerName); updateHud(); }
   });
@@ -876,7 +922,14 @@
     if (players.length) addPlayer();
     else ovBtn.click();
   });
-  altBtn.addEventListener('click', () => { if (state === 'over') showPicker(); });
+  restartBtn.addEventListener('click', () => { if (state === 'paused') startGame(); });
+  altBtn.addEventListener('click', () => { if (state === 'over' || state === 'paused') showPicker(); });
+  window.DriftBack = () => {
+    if (state === 'playing') { pause(lastPointer); return true; }
+    if (state === 'paused' || state === 'over') { showPicker(); return true; }
+    if (state === 'menu' && adding) { adding = false; nameInput.value = ''; renderPlayers(); return true; }
+    return false;
+  };
   addEventListener('keydown', e => {
     const isPauseKey = e.code === 'Space' || e.key === 'p' || e.key === 'P' || e.key === 'Escape';
     if (!isPauseKey) return;
