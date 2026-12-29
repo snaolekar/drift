@@ -46,3 +46,6 @@ npm-debug.log*
 Thumbs.db
 *.swp
 *.log
+
+# ---- Local keys folder: never commit ----
+keys/
